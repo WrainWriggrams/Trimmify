@@ -1,0 +1,47 @@
+Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
+
+1. Zip'i bir klasore cikar (zip'in icinden calistirma).
+2. Trimmify.exe'yi ac.
+3. "ffmpeg is missing" / "ffprobe is missing" derse
+   "Download ffmpeg and ffprobe" dugmesine bas (105 MB, bir kez).
+   Ikisini de indirir; yalniz bu uygulama kullanir.
+4. Bir video surukle.
+5. Ses: Sound sekmesinde videonun her ses izi ayri (Medal kliplerinde
+   her programin sesi: Game, Discord, Microphone...). Ac/kapat, sesini ayarla.
+   "All Audio" digerlerinin karisimidir: acinca onlar kapanir, onlari acinca o kapanir.
+   Muzik eklemek icin ses dosyasini (mp3, wav, m4a...) videonun ustune surukle.
+   Muzigin cubugunu zaman cizelgesinde surukleyerek baslayacagi yere koy.
+   Zaman cizelgesinde bir ses parcasina tikla: kenarlarini surukleyerek basini/sonunu
+   kisalt, ortasindan surukleyerek tasi (eklenen dosyalar). Fare ses satirinin
+   ustundeyken Q orada keser, D ya da Delete parcayi siler. Ctrl+Z geri alir.
+6. Fade in / fade out (Look sekmesinde goruntu, Sound sekmesinde ses): sureyi
+   0.5-3 s arasindan sec, "Start/End at playhead" ile yerini oynatma imlecine koy,
+   ya da zaman cizelgesindeki fade'in iki ucundaki noktalari surukle.
+7. Kisayollar: virgul / nokta bir kare geri / ileri, J geri oynat, K durdur,
+   L oynat, S o anki kareyi png olarak kaydet ("Save frame" dugmesi de var).
+8. Make it for: TikTok icin de Shorts (Cropped 9:16) kartini kullan; 9:16 kirpar, fps'i en fazla 60 yapar.
+   "Save as my card" o anki disa aktarma ayarlarini kart yapar (x ile silinir),
+   "Same as last export" son disa aktarmanin ayarlarini geri getirir.
+9. Quality > Custom: goruntu kaydiricisi, disa aktarma hizi, ses kalitesi ve
+   en yuksek bit hizi listeden secilir.
+10. Zaman cizelgesinin ustundeki iki dugme: sessiz yerleri atar, sahne
+   degisimlerinde keser. Ctrl+Z tek seferde geri alir.
+11. Export'un yanindaki dugme: baska videolari secip ayni ayarlarla sirayla
+   disa aktarir (videonun tamami; kesimler ve yazilar bu videoya ozel kalir).
+12. Renkler: sol ustteki palet dugmesi (Amber, Paper, Crimson, Black Ice,
+   Emerald, Amethyst, Mono). Ustune gelince denenir, tiklayinca kaydedilir.
+   "Make it for" basligina tiklayinca acilir/kapanir.
+13. Crop: koselerden ve kenarlardan dogrudan tutup cek; imlec cekilecek yonu
+   gosterir, ortadan tutunca cerceve tasinir.
+14. Text: Style listesinde 7 stil (Outline, Thick outline, Shadow, Glow, On a box,
+   Color box, Plain). Font listesinde bilgisayarda olan yazi tipleri, her biri kendi
+   harfleriyle. Animation secince "Animation length" ile giris/cikis suresi
+   (0.2 - 2 s) secilir.
+
+Windows "Bilgisayarinizi korudu" derse: uygulama imzali degil.
+"Ek bilgi" > "Yine de calistir".
+
+Fikir: github.com/metkm/ffmpeg-wrapper (onun kodu kullanilmadi, ayri bir uygulama).
+Arayuz: GPUI (Zed Industries, Apache-2.0, apache.org/licenses/LICENSE-2.0)
+Medal iz adlari: SQLite (kamu mali, sqlite.org), rusqlite (MIT)
+Yapay zeka modelleri: LISANSLAR.txt

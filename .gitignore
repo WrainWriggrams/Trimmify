@@ -1,0 +1,12 @@
+# Build output: cargo makes it again.
+/target/
+
+# The build to hand out goes to Releases, not into the repository.
+/dist/**/*.exe
+/dist/*.zip
+/dist/*.png
+# The folder from before the new name.
+/dist/FFTrim/
+
+*.pdb
+*.tmp

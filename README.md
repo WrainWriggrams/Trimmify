@@ -1,0 +1,81 @@
+# Trimmify
+
+Cut, crop and compress videos on Windows, with ffmpeg underneath. A native app written in Rust with [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui) (the UI framework of the Zed editor): no browser engine inside.
+
+Made for game clips (Medal clips get extra help) that end up on YouTube Shorts, TikTok, Discord or WhatsApp.
+
+## What it does
+
+- **Cut:** trim the ends, cut out the middle, drop silent parts or cut at scene changes automatically. Undo and redo everything.
+- **Crop and shape:** free crop or 16:9, 9:16, 1:1; or keep the whole picture over a blurred copy of itself (9:16, 4:5, 1:1, 16:9).
+- **Make it for:** one click sets format, quality, size, frame rate and crop for Original, Discord (under 20 MB), WhatsApp (under 64 MB) or Shorts / TikTok (9:16 cropped, or blurred edges; at most 60 fps). Save your own settings as a card, or bring back the last export's.
+- **Quality:** ready choices, a size limit in MB, or Custom (picture, export speed, sound, highest bit rate), all from lists. NVIDIA (h264/hevc/av1_nvenc) or the processor.
+- **Sound:** every sound track of the video on its own, with its own volume (Medal clips show Medal's names: Game, Discord, Microphone…). Add music or a voice, place and trim it on the timeline. Sound effects and fades.
+- **Look:** speed, fades, motion blur, AI upscale (Windows ML on any DirectX 12 card), effects.
+- **Text:** 28 fonts (the ones your computer has), seven styles (outline, thick outline, shadow, glow, on a box, colour box, plain), animations with their own length.
+- **More:** save a frame as png, export several videos with the same settings, seven colour themes, frame by frame stepping and J/K/L.
+
+## Download
+
+Get `Trimmify.zip` from [Releases](../../releases), unzip it somewhere (not inside the zip) and open `Trimmify.exe`. Windows 10/11, 64 bit.
+
+The first time it asks to download ffmpeg and ffprobe (about 105 MB, once); they are kept for this app only. Windows may say it protected your PC because the app is not signed: "More info" > "Run anyway".
+
+## Keys
+
+Q cut, D delete, T keep/drop, C crop (again: apply), Del remove the picked text or sound piece (over a sound row Q and D act on its pieces), B (hold) compare without effects, Space play what is kept, left/right 1 s, comma/period one frame, J back (shown frame by frame) / K pause / L play, S save the frame as png, Ctrl+drag move, Ctrl+Z / Ctrl+Shift+Z undo/redo, P hide or show the panel, Enter export, Esc back.
+
+## Build
+
+Rust (stable) on Windows:
+
+    cargo build --release
+    target/release/trimmify.exe video.mp4
+
+Needs `ffmpeg` and `ffprobe` (tested with 9.1): next to the exe, in `%LOCALAPPDATA%/trimmify/ffmpeg` (the app's download button puts them there, `src/setup.rs`) or on PATH. Settings live in `%APPDATA%/trimmify/settings.json`; `TRIMMIFY_CONFIG=<folder>` uses another folder, for tests. Older `fftrim-gpui` folders are still read.
+
+    cargo test    # runs real ffmpeg exports in the temp folder
+
+## How it works
+
+Preview (`src/libav.rs`, `src/player.rs`): decoded inside the app with ffmpeg's libraries (`avformat-63.dll` and so on, from the same download), so playing and seeking start no process. Without them it runs ffmpeg.exe as before (`TRIMMIFY_NO_LIBRARIES=1` forces that) and the home screen offers the download. The struct offsets belong to exactly these versions: check the headers before changing `DLLS`. `ffprobe` still runs when a file is opened and ffmpeg.exe for exports.
+
+Heavy videos (`HEAVY`, a bit over 1080p at 60) are decoded on the graphics card: CUDA, which also scales, else Direct3D 11, else the processor (`TRIMMIFY_NO_CARD=1` forces that). Light ones stay on the processor, which seeks faster there.
+
+Names of exports: `src/naming.rs`. An existing file is never written over.
+
+Shapes (9:16, 4:5, 1:1, 16:9) keep the whole picture over its blurred copy (`src/compose.rs`). Texts are drawn by the app with Windows fonts (`src/text.rs`): the preview and the export use the same bitmap. 28 fonts, of which the list shows the ones the computer has (`text::shown_fonts`; Stencil, Showcard Gothic and the other Office fonts only where Office put them), each named in its own letters; a font is read the first time it is used. Seven styles: outline, thick outline, shadow (soft, down and right), glow (neon: lighter middle, blurred halo in the text's colour), on a box, colour box (box in the text's colour, text in black or white), plain. The entry takes 0.2 to 2 s (`text::LENGTHS`), the exit 70 % of it, never more than a third of the text's time.
+
+Sound tracks (`src/sound.rs`): every sound stream of the video is a track with its own switch and volume (0–200 %); only the first is on at the start, as players do. Medal clips get Medal's names ("All Audio", "Game", "Discord", "Microphone"…), read from its database (`%APPDATA%/Medal/medal-*.db`, read only). Medal's "All Audio" has the others mixed in, so it and the single programs switch each other off (`sound::turn_on`). Added sound files (button, or dropped on the open video) start with the result at their own pace, or follow the video, cut and sped up with it; every track is made of pieces (`sound::Clip`: where on the timeline, from where in its own time, how long), picked on the timeline, trimmed by their ends, cut with Q over their row, removed with D or Del; pieces of files can be dragged elsewhere, streams of the video stay in step with it. A stream left whole is read straight from the video; other pieces come in as inputs of their own (`export::placed`), with silence under them so the cuts stay in place. Track edits share Ctrl+Z with the timeline (`Editor::undo`). Every track heard, and every file, gets a row under the pictures with its own loudness (`ffmpeg::waveform` per stream). The preview mixes them in the sound card's callback, so volumes change live; switching a track on or off restarts it. The export mixes them with `amix` (`export::sound_graph`) only when the choice differs from "first track as it is", so plain exports keep their old arguments; a file placed later gets generated silence in front, because `adelay` makes ffmpeg 9.1 hang when it is the only sound and `-b:a` is set. Effects and fades apply to the whole mix.
+
+Fades (`presets::Fade`): picture and sound each have a fade in and a fade out with their own length and place, kept as a distance from the start (in) or the end (out) of the result, so they stay put when the cuts change. Before a fade in and after a fade out the result is black and silent. Set in the panel (lengths, "at playhead") or by dragging the dots at their ends on the timeline, which shades what is faded. The export uses `fade`/`afade` with those times; the preview draws the same levels.
+
+Motion blur (`src/motion.rs`): the natural ones compute in-between moments with ffmpeg's `fruc_vulkan` (NVIDIA optical flow; picture goes through 8 bit); other computers blend neighbouring frames.
+
+AI upscale (`src/upscale.rs`): a first ffmpeg cuts, crops and paces, Windows ML (DirectML, any DirectX 12 card) doubles every frame, the main ffmpeg does the rest (`export::front`, `runner.rs`). Large frames go in overlapping tiles. `assets/models/convert.py` made the models from the originals. Frames pass as 8 bit RGB.
+
+Layout: home with the latest videos (`src/shell.rs`), picture, timeline and transport (`src/editor.rs`), right panel with five tabs (`src/panel.rs`, the tracks in the Sound tab), shared controls (`src/widgets.rs`), colours, icons and tooltips (`src/theme.rs`). The film strip holds 32 thumbnails; videos over 30 s use key frames only.
+
+Icon: `assets/icon.py` draws `assets/icon.ico` (needs numpy), `build.rs` puts it in the exe. Any other .ico with that name works too.
+
+Colours (`theme::Palette`): Amber, Paper, Crimson, Black Ice, Emerald, Amethyst, Mono, from the palette button in the title bar; resting on one in the list tries it on, leaving brings the saved one back (`Shell::peek`), changes fade (`Theme::mix`). Older settings with only `light` map to Paper or Amber.
+"Make it for" (`src/targets.rs`, folds like the Sound groups): ready picks set format, quality, size, frame rate and crop; Shorts (cropped) is also the TikTok pick: 9:16, at most 60 fps (TikTok refuses 144 fps). `targets::Saved` is the export part of the settings (no cuts, crop, speed, effects or texts): "Save as my card" keeps it in `Settings::mine`, every finished export stores it in `Settings::last_export` for "Same as last export".
+Custom quality (`presets::Custom`): a picture slider (0–100 % between each encoder's worst and best cq/crf), export speed, sound bit rate and an optional highest bit rate, all picked from lists.
+Crop handles (`Editor::render_grips`): every corner and side of the frame is its own hit area, a little larger than the square drawn, with the arrow of the way it pulls; the inside moves the frame. GPUI on Windows has no diagonal arrows (they fall back to the plain one), so `src/cursor.rs` subclasses the window and answers WM_SETCURSOR with IDC_SIZENWSE / IDC_SIZENESW while a corner is under the mouse or held. The picked shape (Free, 16:9…) is drawn in the theme's accent.
+
+Panel scrolling (`anim::smooth_scroll`): when the content gets shorter (a group closing), GPUI pulls the view back in range; the remembered position is clamped too, or the difference read as a new step every frame and the view stuck at the bottom.
+
+Automatic cuts (`src/auto.rs`): ffmpeg `silencedetect` (-35 dB, 0.6 s, 0.15 s of sound kept each side) drops the silent parts, `select=gt(scene,0.35)` on small frames cuts at scene changes; each is one undo step (`Timeline::drop_all`, `cut_all`).
+Several videos (`Editor::browse_batch`): the files picked are exported whole, one after another, with the current settings, into the export folder; the crop comes along when their size matches.
+
+## Credits
+
+The idea comes from [metkm/ffmpeg-wrapper](https://github.com/metkm/ffmpeg-wrapper) (Tauri + Nuxt). None of its code or artwork is used here: this is a separate app, written from scratch.
+
+`src/input.rs` is adapted from GPUI's `input` example (Zed Industries, Apache-2.0).
+Text is drawn with `ab_glyph` (Apache-2.0).
+AI models: 2xNomosUni_compact_multijpg_ldl (Philip Hofmann, CC BY 4.0) and realesr-general-x4v3 (Xintao Wang, BSD-3-Clause); see `dist/Trimmify/LISANSLAR.txt`, which goes with the build.
+
+## License
+
+No license: all rights reserved. You can read the code here, but not copy, change or share it without permission. The parts by others above keep their own licenses.

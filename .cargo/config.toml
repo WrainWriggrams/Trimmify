@@ -1,0 +1,7 @@
+# The exe must run on computers without the Visual C++ runtime and must not carry local folder names.
+[build]
+rustflags = [
+    "-C", "target-feature=+crt-static",
+    "--remap-path-prefix", 'C:\Users\Wrain=home',
+    "--remap-path-prefix", 'C:/Users/Wrain=home',
+]
