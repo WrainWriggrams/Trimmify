@@ -4,6 +4,19 @@ Cut, crop and compress videos on Windows, with ffmpeg underneath. A native app w
 
 Made for game clips (Medal clips get extra help) that end up on YouTube Shorts, TikTok, Discord or WhatsApp.
 
+![Trimmify editing a game clip: preview, timeline and the Quick panel with "Make it for" cards](docs/editor.webp)
+
+<table>
+  <tr>
+    <td><img src="docs/home.webp" alt="Start screen: drop a video, or pick one of the latest clips"></td>
+    <td><img src="docs/video-settings.webp" alt="Video tab: shape, resolution, frame rate, encoder and source details"></td>
+  </tr>
+  <tr>
+    <td align="center">Start screen with your latest clips</td>
+    <td align="center">Video settings, and a saved frame</td>
+  </tr>
+</table>
+
 ## What it does
 
 - **Cut:** trim the ends, cut out the middle, drop silent parts or cut at scene changes automatically. Undo and redo everything.
