@@ -108,6 +108,9 @@ pub enum Menu {
     CustomSpeed,
     CustomSound,
     CustomMost,
+    CaptionModel,
+    CaptionLanguage,
+    CaptionMark,
 }
 
 pub struct Inputs {
@@ -119,6 +122,8 @@ pub struct Inputs {
     pub audio: Entity<TextInput>,
     pub terminal: Entity<TextInput>,
     pub text: Entity<TextInput>,
+    /// Highest bit rate of Custom quality, own value in Mb/s.
+    pub most: Entity<TextInput>,
 }
 
 pub enum EditorEvent {
@@ -161,7 +166,7 @@ pub struct Editor {
     pub last_picked: Option<Text>,
     /// Their bitmaps, for this size of picture.
     art: HashMap<u64, (Text, (u32, u32), Arc<RenderImage>)>,
-    text_count: u64,
+    pub(crate) text_count: u64,
     /// Size of the video on screen in real pixels, set while drawing.
     screen: Rc<Cell<(u32, u32)>>,
     /// What the preview shows now: size and effects.
@@ -239,6 +244,10 @@ pub struct Editor {
     batch_failed: usize,
     /// Listening for silence or looking for scene changes.
     pub finding: bool,
+    pub estimate: crate::estimate::State,
+    /// "My own" is picked for the highest bit rate.
+    pub most_own: bool,
+    pub captions: crate::captions::State,
     _subs: Vec<Subscription>,
 }
 
@@ -267,9 +276,10 @@ impl Editor {
             audio: field(o.extra_audio.clone(), "volume=2.0"),
             terminal: field(String::new(), "-h encoder=libx264"),
             text: field(String::new(), "Your text"),
+            most: field(o.custom.most_mbps.map_or("30".into(), |m| m.to_string()), "30"),
         };
         let mut subs = vec![];
-        for i in [&inputs.name, &inputs.size, &inputs.speed, &inputs.args, &inputs.video, &inputs.audio] {
+        for i in [&inputs.name, &inputs.size, &inputs.speed, &inputs.args, &inputs.video, &inputs.audio, &inputs.most] {
             subs.push(cx.subscribe(i, |this, _, e: &InputEvent, cx| {
                 if let InputEvent::Changed = e {
                     this.read_inputs(cx);
@@ -308,6 +318,7 @@ impl Editor {
         })
         .detach();
 
+        Self::watch_size(cx);
         let file = path.clone();
         cx.spawn(async move |this, cx| {
             let probed = cx
@@ -412,6 +423,9 @@ impl Editor {
             batch_total: 0,
             batch_failed: 0,
             finding: false,
+            estimate: Default::default(),
+            most_own: o.custom.most_mbps.is_some_and(|m| !crate::presets::MOST_MBPS.contains(&Some(m))),
+            captions: Default::default(),
             _subs: subs,
         }
     }
@@ -883,6 +897,7 @@ impl Editor {
         let args = text(&self.inputs.args, cx);
         let video = text(&self.inputs.video, cx);
         let audio = text(&self.inputs.audio, cx);
+        let most = self.typed_most(cx).filter(|_| self.most_own);
         self.options(cx, |s| {
             let o = &mut s.options;
             o.output_name = name;
@@ -891,7 +906,16 @@ impl Editor {
             o.extra_audio = audio;
             o.size_mb = size.unwrap_or(o.size_mb);
             o.speed = speed.unwrap_or(o.speed);
+            if most.is_some() {
+                o.custom.most_mbps = most;
+            }
         });
+    }
+
+    /// The typed highest bit rate, in whole Mb/s.
+    pub fn typed_most(&self, cx: &App) -> Option<u32> {
+        let v = self.inputs.most.read(cx).text().trim().replace(',', ".").parse::<f64>().ok()?;
+        (v >= 1.).then(|| v.round().min(2000.) as u32)
     }
 
     // ---- frames ----
@@ -1416,7 +1440,10 @@ impl Editor {
         let texts = &self.texts;
         let gone: Vec<u64> = self.art.keys().filter(|id| !texts.iter().any(|t| t.id == **id)).copied().collect();
         self.retired.extend(gone.iter().filter_map(|id| self.art.remove(id)).map(|a| a.2));
+        let now = self.playhead;
         for t in &self.texts {
+            // A marked caption is drawn again when the next word is said.
+            let t = &t.at(now);
             if self.art.get(&t.id).is_some_and(|(then, c, _)| *c == canvas && then.looks_like(t)) {
                 continue;
             }
@@ -2048,7 +2075,7 @@ impl Editor {
 
     // ---- export ----
 
-    fn crop_px(&self) -> Option<CropPx> {
+    pub(crate) fn crop_px(&self) -> Option<CropPx> {
         let info = self.info.as_ref().filter(|_| self.crop_on)?;
         self.crop.to_px(info.width, info.height)
     }
@@ -2076,7 +2103,7 @@ impl Editor {
     }
 
     /// Where exports go unless another folder is picked.
-    fn save_dir(&self, cx: &App) -> PathBuf {
+    pub(crate) fn save_dir(&self, cx: &App) -> PathBuf {
         let last = cx.global::<Settings>().save_dir.clone().filter(|d| d.is_dir());
         last.or_else(|| self.path.parent().map(|p| p.to_path_buf())).unwrap_or_default()
     }

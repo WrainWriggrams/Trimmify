@@ -61,15 +61,31 @@ pub struct Setup {
 
 impl Setup {
     pub fn start(package: Package, to: PathBuf) -> Self {
-        let (got, stop) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
-        let size = package.size;
-        let (g, s) = (got.clone(), stop.clone());
-        let thread = std::thread::spawn(move || {
+        Self::spawn(package.size, move |g, s| {
             let work = to.with_extension("download");
-            let r = install(&package, &work, &to, &g, &s);
+            let r = install(&package, &work, &to, g, s);
             let _ = std::fs::remove_dir_all(&work);
             r
-        });
+        })
+    }
+
+    /// Single files, one after the other, each checked by its SHA-256 and put at its path.
+    pub fn start_files(files: Vec<(Package, PathBuf)>) -> Self {
+        let size = files.iter().map(|f| f.0.size).sum();
+        Self::spawn(size, move |g, s| {
+            let mut before = 0;
+            for (p, to) in &files {
+                fetch(p, to, before, g, s)?;
+                before += p.size;
+            }
+            Ok(())
+        })
+    }
+
+    fn spawn(size: u64, job: impl FnOnce(&AtomicU64, &AtomicBool) -> Result<(), String> + Send + 'static) -> Self {
+        let (got, stop) = (Arc::new(AtomicU64::new(0)), Arc::new(AtomicBool::new(false)));
+        let (g, s) = (got.clone(), stop.clone());
+        let thread = std::thread::spawn(move || job(&g, &s));
         Self { got, size, stop, thread: Some(thread) }
     }
 
@@ -135,6 +151,39 @@ fn run(mut c: Command, what: &str, stop: &AtomicBool, mut each: impl FnMut()) ->
     Err(format!("{what}. {}", last.trim()).trim().to_string())
 }
 
+/// The file's SHA-256, as certutil gives it.
+fn same_hash(file: &Path, sha256: &str, stop: &AtomicBool) -> Result<bool, String> {
+    let mut c = windows_tool("certutil.exe");
+    c.arg("-hashfile").arg(file).arg("SHA256");
+    let out = run(c, "The download could not be checked", stop, || ())?;
+    Ok(out.lines().any(|l| l.replace(' ', "").trim().eq_ignore_ascii_case(sha256)))
+}
+
+/// One file to `to`; `before` bytes of the whole were fetched earlier. Nothing is left on failure.
+fn fetch(p: &Package, to: &Path, before: u64, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
+    if std::fs::metadata(to).is_ok_and(|m| m.len() == p.size) {
+        return Ok(());
+    }
+    if let Some(dir) = to.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
+    }
+    let part = to.with_extension("download");
+    let r = (|| {
+        let mut c = windows_tool("curl.exe");
+        c.args(["-sSfL", "--retry", "3", "--connect-timeout", "20", "-o"]).arg(&part).arg(&p.url);
+        let seen = || before + std::fs::metadata(&part).map_or(0, |m| m.len()).min(p.size.saturating_sub(1));
+        run(c, "The download failed", stop, || got.store(seen(), Relaxed))?;
+        if !same_hash(&part, &p.sha256, stop)? {
+            return Err("The download is damaged or not the expected file. Nothing was kept.".to_string());
+        }
+        std::fs::rename(&part, to).map_err(|e| format!("Could not write {}: {e}", to.display()))?;
+        got.store(before + p.size, Relaxed);
+        Ok(())
+    })();
+    let _ = std::fs::remove_file(&part);
+    r
+}
+
 fn install(p: &Package, work: &Path, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
     let _ = std::fs::remove_dir_all(work);
     let unpacked = work.join("unpacked");
@@ -148,11 +197,7 @@ fn install(p: &Package, work: &Path, to: &Path, got: &AtomicU64, stop: &AtomicBo
     run(c, "The download failed", stop, || got.store(seen(), Relaxed))?;
     got.store(p.size, Relaxed);
 
-    let mut c = windows_tool("certutil.exe");
-    c.arg("-hashfile").arg(&zip).arg("SHA256");
-    let out = run(c, "The download could not be checked", stop, || ())?;
-    let same = out.lines().any(|l| l.replace(' ', "").trim().eq_ignore_ascii_case(&p.sha256));
-    if !same {
+    if !same_hash(&zip, &p.sha256, stop)? {
         return Err("The download is damaged or not the expected file. Nothing was installed.".into());
     }
 
@@ -241,6 +286,14 @@ mod tests {
 
         let gone = Package { url: format!("{url}.missing"), sha256: "0".repeat(64), size: 5 };
         assert!(wait(Setup::start(gone, to.clone())).unwrap_err().starts_with("The download failed"));
+
+        // Single files: checked, put in place, a bad one leaves nothing behind.
+        let one = root.join("models").join("a.bin");
+        let good = Package { url: url.clone(), sha256: hash(), size: size(&zip) };
+        let bad = Package { url: url.clone(), sha256: "0".repeat(64), size: size(&zip) };
+        let two = root.join("models").join("b.bin");
+        assert!(wait(Setup::start_files(vec![(good, one.clone()), (bad, two.clone())])).unwrap_err().contains("damaged"));
+        assert!(one.is_file() && !two.exists() && !two.with_extension("download").exists());
         std::fs::remove_dir_all(&root).ok();
     }
 }

@@ -90,8 +90,15 @@ pub struct Settings {
     pub targets_open: bool,
     /// The Sound tab's "Tracks" and "Effects" groups are unfolded.
     pub sound_open: [bool; 2],
+    /// "Quality" is unfolded in the Video tab.
+    pub quality_open: bool,
     /// "ffmpeg arguments" is unfolded in the Video tab.
     pub args_open: bool,
+    /// Index into `captions::MODELS` and `captions::LANGUAGES`.
+    pub caption_model: usize,
+    pub caption_language: usize,
+    /// Colour of the spoken word in captions (`text::COLORS`); `None`: plain.
+    pub caption_mark: Option<usize>,
     /// x, y, width, height
     pub window: Option<[f32; 4]>,
     /// Cards the owner saved under "Make it for".
@@ -114,7 +121,11 @@ impl Default for Settings {
             palette: None,
             targets_open: true,
             sound_open: [true, true],
+            quality_open: true,
             args_open: false,
+            caption_model: 2,
+            caption_language: 0,
+            caption_mark: None,
             window: None,
             mine: vec![],
             last_export: None,

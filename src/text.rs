@@ -100,18 +100,71 @@ pub struct Text {
     /// Source time.
     pub start: f64,
     pub end: f64,
+    /// Made from the speech; "Remove captions" takes these away.
+    pub caption: bool,
+    /// When each spoken word starts, source time (captions only).
+    pub words: Vec<f64>,
+    /// The spoken word is drawn in this colour (index into `COLORS`); `None`: plain.
+    pub mark: Option<usize>,
+    /// Which word of `content` is drawn in the `mark` colour.
+    pub lit: Option<usize>,
 }
 
 impl Text {
     pub fn new(id: u64, start: f64, end: f64) -> Self {
         let content = "Your text".into();
-        Self { id, content, x: 0.5, y: 0.8, size: 1, color: 0, font: 0, style: OUTLINE, motion: 1, length: 1, start, end }
+        Self { id, content, x: 0.5, y: 0.8, size: 1, color: 0, font: 0, style: OUTLINE, motion: 1, length: 1, start, end, caption: false, words: vec![], mark: None, lit: None }
     }
 
     /// Everything the bitmap depends on is the same.
     pub fn looks_like(&self, o: &Text) -> bool {
-        (&self.content, self.size, self.color, self.font, self.style) == (&o.content, o.size, o.color, o.font, o.style)
+        (&self.content, self.size, self.color, self.font, self.style, self.mark, self.lit)
+            == (&o.content, o.size, o.color, o.font, o.style, o.mark, o.lit)
     }
+
+    /// The spoken word is marked: it stands still and changes word by word.
+    pub fn marked(&self) -> bool {
+        self.mark.is_some() && !self.words.is_empty()
+    }
+
+    /// The word of `content` being said at source time `at`. When the text was changed and has
+    /// another number of words, the place is kept in proportion.
+    pub fn lit_at(&self, at: f64) -> Option<usize> {
+        if !self.marked() {
+            return None;
+        }
+        let i = self.words.iter().rposition(|w| *w <= at + 1e-6).unwrap_or(0);
+        let n = self.content.split_whitespace().count();
+        (n > 0).then(|| if n == self.words.len() { i } else { i * n / self.words.len() })
+    }
+
+    /// As it looks at source time `at`.
+    pub fn at(&self, at: f64) -> Text {
+        Text { lit: self.lit_at(at), ..self.clone() }
+    }
+}
+
+/// Marked captions as one text per word said, each with its word lit: the export shows them one
+/// after the other.
+pub fn expand(texts: &[Text]) -> Vec<Text> {
+    let mut out = vec![];
+    for t in texts {
+        if !t.marked() {
+            out.push(t.clone());
+            continue;
+        }
+        for (i, w) in t.words.iter().enumerate() {
+            let a = if i == 0 { t.start } else { w.max(t.start) };
+            let b = t.words.get(i + 1).map_or(t.end, |n| n.min(t.end));
+            if b - a > 1e-3 {
+                out.push(Text { start: a, end: b, motion: STILL, lit: t.lit_at(*w), ..t.clone() });
+            }
+        }
+    }
+    out
+}
+
+impl Text {
 
     pub fn empty(&self) -> bool {
         self.content.trim().is_empty()
@@ -186,7 +239,7 @@ pub fn pose(text: &Text, spans: &Spans, t: f64) -> Option<Pose> {
     if t < text.start || t > text.end {
         return None;
     }
-    if text.motion == STILL {
+    if text.motion == STILL || text.marked() {
         return Some(STANDING);
     }
     let now = spans.at(t);
@@ -205,6 +258,7 @@ fn file_name(i: usize) -> String {
 /// ffmpeg filters that put the texts on a canvas. They read the files of `write` from the
 /// working directory, so no path has to be escaped.
 pub fn filters(texts: &[Text], spans: &Spans, canvas: (u32, u32)) -> Vec<String> {
+    let texts = &expand(texts);
     let short = canvas.0.min(canvas.1) as f64;
     let shown = texts.iter().enumerate().filter(|(_, t)| !t.empty());
     shown
@@ -254,6 +308,7 @@ pub fn write(texts: &[Text], canvas: (u32, u32)) -> Result<Option<PathBuf>, Stri
 }
 
 fn write_into(texts: &[Text], canvas: (u32, u32), dir: &Path) -> Result<(), String> {
+    let texts = &expand(texts);
     let failed = |e: String| format!("Could not prepare the text: {e}");
     std::fs::create_dir_all(dir).map_err(|e| failed(e.to_string()))?;
     for (i, t) in texts.iter().enumerate().filter(|(_, t)| !t.empty()) {
@@ -346,9 +401,17 @@ pub fn draw(t: &Text, canvas: (u32, u32)) -> Option<RgbaImage> {
     let short = canvas.0.min(canvas.1).max(1) as f32;
     let share = SIZES.get(t.size).map_or(0.07, |s| s.0);
     // Lines break at the same words at every size.
-    let lines = wrap(&t.content, t.font, share * 1000., canvas.0 as f32 / short * 900.)?;
+    let said = wrap(&t.content, t.font, share * 1000., canvas.0 as f32 / short * 900.)?;
     let em = share * short;
-    let lines = lines.iter().map(|l| set(l, t.font, em)).collect::<Option<Vec<_>>>()?;
+    let lines = said.iter().map(|l| set(l, t.font, em)).collect::<Option<Vec<_>>>()?;
+    // For every letter that is not a space, whether it belongs to the lit word. Wrapping keeps
+    // the letters in order, so they are counted through the lines.
+    let lit: Vec<bool> = t
+        .content
+        .split_whitespace()
+        .enumerate()
+        .flat_map(|(i, w)| std::iter::repeat_n(Some(i) == t.lit, w.chars().filter(|c| !c.is_control()).count()))
+        .collect();
     let main = faces(t.font).next()?;
     let main = main.as_scaled(scale(main, em));
     let (ascent, step) = (main.ascent(), main.height() * 1.02);
@@ -376,18 +439,26 @@ pub fn draw(t: &Text, canvas: (u32, u32)) -> Option<RgbaImage> {
     let (w, h) = (w.clamp(1, 8192), h.clamp(1, 8192));
 
     let mut ink = vec![0f32; w * h];
-    for (n, line) in lines.iter().enumerate() {
+    // The ink of the lit word alone.
+    let mut hot = vec![0f32; if t.lit.is_some() { w * h } else { 0 }];
+    let mut letter = 0;
+    for (n, (line, text)) in lines.iter().zip(&said).enumerate() {
         let x0 = (w as f32 - line.width) / 2.;
         let y0 = pad_y + ascent + step * n as f32;
-        for g in &line.glyphs {
+        for (g, c) in line.glyphs.iter().zip(text.chars().filter(|c| !c.is_control())) {
+            let is_lit = !c.is_whitespace() && lit.get(letter).copied().unwrap_or(false);
+            letter += !c.is_whitespace() as usize;
             let placed = g.id.with_scale_and_position(g.scale, point(x0 + g.x, y0));
             let Some(shape) = g.face.outline_glyph(placed) else { continue };
             let b = shape.px_bounds();
             shape.draw(|x, y, c| {
                 let (x, y) = (b.min.x as i64 + x as i64, b.min.y as i64 + y as i64);
                 if x >= 0 && y >= 0 && x < w as i64 && y < h as i64 {
-                    let at = &mut ink[y as usize * w + x as usize];
-                    *at = at.max(c);
+                    let i = y as usize * w + x as usize;
+                    ink[i] = ink[i].max(c);
+                    if is_lit {
+                        hot[i] = hot[i].max(c);
+                    }
                 }
             });
         }
@@ -410,6 +481,12 @@ pub fn draw(t: &Text, canvas: (u32, u32)) -> Option<RgbaImage> {
         LABEL => (contrast, color),
         _ => (color, contrast),
     };
+    // The lit word: the marked colour, or yellow when that is the text's own.
+    let marked = match t.mark {
+        Some(m) if m != t.color => COLORS.get(m).map_or([255, 221, 51], |c| c.0),
+        _ => if t.color == 1 { COLORS[4].0 } else { COLORS[1].0 },
+    }
+    .map(|v| v as f32);
     let radius = em * 0.18;
     let mut out = RgbaImage::new(w as u32, h as u32);
     for (i, p) in out.pixels_mut().enumerate() {
@@ -431,8 +508,11 @@ pub fn draw(t: &Text, canvas: (u32, u32)) -> Option<RgbaImage> {
         if alpha <= 0. {
             continue;
         }
+        // How much of the letter here is the lit word.
+        let k = if hot.is_empty() || ink[i] <= 0. { 0. } else { (hot[i] / ink[i]).min(1.) };
+        let face = |c: usize| color[c] + (marked[c] - color[c]) * k;
         let mix = |f: f32, b: f32| ((f * front + b * behind * (1. - front)) / alpha).round() as u8;
-        *p = image::Rgba([mix(color[0], back[0]), mix(color[1], back[1]), mix(color[2], back[2]), (alpha * 255.).round() as u8]);
+        *p = image::Rgba([mix(face(0), back[0]), mix(face(1), back[1]), mix(face(2), back[2]), (alpha * 255.).round() as u8]);
     }
     Some(out)
 }
@@ -514,6 +594,35 @@ fn grown(ink: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn said() -> Text {
+        let t = Text::new(1, 1., 3.);
+        Text { content: "I don't play".into(), words: vec![1.1, 1.5, 2.2], mark: Some(1), ..t }
+    }
+
+    #[test]
+    fn the_spoken_word() {
+        let t = said();
+        assert_eq!([0.5, 1.2, 1.5, 2.9].map(|at| t.lit_at(at)), [Some(0), Some(0), Some(1), Some(2)]);
+        assert_eq!(Text { mark: None, ..said() }.lit_at(2.), None);
+        // Changed by hand to two words: the place goes along.
+        assert_eq!(Text { content: "No way".into(), ..said() }.lit_at(2.5), Some(1));
+        let parts = expand(&[t.clone(), Text::new(2, 0., 1.)]);
+        let spans: Vec<_> = parts.iter().map(|p| (p.start, p.end, p.lit)).collect();
+        assert_eq!(spans, vec![(1., 1.5, Some(0)), (1.5, 2.2, Some(1)), (2.2, 3., Some(2)), (0., 1., None)]);
+        assert!(parts[..3].iter().all(|p| p.motion == STILL));
+        assert_eq!(pose(&t, &Spans::new(&[(0., 9.)], 1.), 1.05), Some(STANDING));
+    }
+
+    #[test]
+    fn lit_word_in_its_colour() {
+        let plain = draw(&said(), (1080, 1920)).unwrap();
+        let lit = draw(&said().at(1.6), (1080, 1920)).unwrap();
+        assert_eq!(plain.dimensions(), lit.dimensions());
+        let yellow = |i: &RgbaImage| i.pixels().filter(|p| p[3] == 255 && p[0] > 230 && p[1] > 200 && p[2] < 90).count();
+        assert_eq!(yellow(&plain), 0);
+        assert!(yellow(&lit) > 200, "{}", yellow(&lit));
+    }
 
     #[test]
     fn times_follow_the_cuts() {

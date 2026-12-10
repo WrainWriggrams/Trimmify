@@ -2,11 +2,13 @@
 
 mod anim;
 mod auto;
+mod captions;
 mod clipboard;
 mod compose;
 mod crop;
 mod cursor;
 mod editor;
+mod estimate;
 mod export;
 mod ffmpeg;
 mod input;

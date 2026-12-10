@@ -33,3 +33,8 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+Altyazi modelleri / caption models (not inside the exe; downloaded only when asked for):
+Whisper models (OpenAI, MIT) in whisper.cpp's ggml form (github.com/ggerganov/whisper.cpp, MIT),
+from huggingface.co/ggerganov/whisper.cpp. Silero VAD (MIT, github.com/snakers4/silero-vad)
+in ggml form from huggingface.co/ggml-org/whisper-vad.

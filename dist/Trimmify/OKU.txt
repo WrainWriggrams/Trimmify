@@ -22,8 +22,10 @@ Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
 8. Make it for: TikTok icin de Shorts (Cropped 9:16) kartini kullan; 9:16 kirpar, fps'i en fazla 60 yapar.
    "Save as my card" o anki disa aktarma ayarlarini kart yapar (x ile silinir),
    "Same as last export" son disa aktarmanin ayarlarini geri getirir.
-9. Quality > Custom: goruntu kaydiricisi, disa aktarma hizi, ses kalitesi ve
-   en yuksek bit hizi listeden secilir.
+9. Quality artik Video sekmesinin en ustunde, basligina tiklayinca acilir/kapanir
+   (durumu hatirlanir). Custom: goruntu kaydiricisi, disa aktarma hizi, ses kalitesi
+   ve en yuksek bit hizi listeden secilir; bit hizinda "My own" ile kendi degerini
+   (Mb/s) yaz ya da +/- ile 5'er degistir.
 10. Zaman cizelgesinin ustundeki iki dugme: sessiz yerleri atar, sahne
    degisimlerinde keser. Ctrl+Z tek seferde geri alir.
 11. Export'un yanindaki dugme: baska videolari secip ayni ayarlarla sirayla
@@ -37,6 +39,18 @@ Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
    Color box, Plain). Font listesinde bilgisayarda olan yazi tipleri, her biri kendi
    harfleriyle. Animation secince "Animation length" ile giris/cikis suresi
    (0.2 - 2 s) secilir.
+15. Altyazi (Text sekmesi > Captions from speech): videoda konusulanlari yaziya
+   cevirip goruntuye ekler. Once "Accuracy" sec: Fast (148 MB), Better (488 MB),
+   Best (574 MB, en dogru; gurultulu oyun klipleri icin). Model uygulamaya dahil
+   degil; yalniz dugmeye basinca bir kez iner (Hugging Face, SHA-256 kontrollu).
+   "Spoken in": dil (ya da "Any, written in English" ile Ingilizceye ceviri).
+   Yalniz Sound sekmesinde acik olan video izleri dinlenir: yalniz kendi sesin
+   icin Medal'da Microphone izini acik birak. Bir altyaziya tiklayip gorunusunu
+   degistir, "Same look for all" hepsine uygular. "Spoken word": Plain (duz) ya da
+   bir renk; secince o an soylenen kelime o renkte yanar (onizlemede ve export'ta). "Save .srt" YouTube icin altyazi
+   dosyasi kaydeder. Modeli silmek icin altta "Delete this model" yazisi var.
+16. Tahmini boyut: "Saves as" satirinin sonunda "about 12 MB". Ayarlar degisince
+   birkac saniyelik ornek disa aktarilip olculur ("measuring..." yazar).
 
 Windows "Bilgisayarinizi korudu" derse: uygulama imzali degil.
 "Ek bilgi" > "Yine de calistir".

@@ -24,6 +24,7 @@ use std::{
 type Pick = fn(&mut Options, usize);
 
 const OWN: &str = "Type my own…";
+const OWN_RATE: &str = "My own";
 
 /// Four steps from a small file to the best picture.
 pub const STEPS: [Quality; 4] = [Quality::Low, Quality::Medium, Quality::High, Quality::Best];
@@ -302,9 +303,10 @@ impl Editor {
                     let now: f64 = input.read(cx).text().replace(',', ".").parse().unwrap_or(min);
                     let next = ((now + sign * step).max(min) * 100.).round() / 100.;
                     input.update(cx, |i, cx| i.set_text(export::num(next), cx));
-                    let speed = id == "speed";
-                    this.options(cx, |s| {
-                        if speed { s.options.speed = next } else { s.options.size_mb = next }
+                    this.options(cx, |s| match id {
+                        "speed" => s.options.speed = next,
+                        "most" => s.options.custom.most_mbps = Some(next.round().max(1.) as u32),
+                        _ => s.options.size_mb = next,
                     });
                 },
             ))
@@ -461,10 +463,8 @@ impl Editor {
     }
 
     fn tab_quick(&self, t: Theme, o: &Options, cx: &mut Context<Self>) -> Div {
-        let info = self.info.clone().unwrap_or_default();
         let keep = self.timeline.kept();
         let kind = export::kind(&o.output_ext);
-        let enc = export::effective_encoder(o);
         let s = cx.global::<Settings>().clone();
         let target = self.target.as_ref().filter(|(_, then)| targets::same(then, o)).map(|(t, _)| *t);
         let target_hint = match target {
@@ -579,6 +579,61 @@ impl Editor {
             .child(heading)
             .children(anim::collapse("targets-body", open, 8., || body));
 
+        let marks = [0., 1. / 3., 2. / 3., 1.];
+        let speed = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Speed"))
+                    .child(div().w(px(150.)).child(self.stepper(t, "speed", &self.inputs.speed, 0.05, 0.5, cx))),
+            )
+            .child(self.drag_slider("speed-slider", Slide::Speed, speed_at(o.speed), &marks, false, &t, cx))
+            .child(div().relative().h(px(16.)).mx(px(9.)).text_xs().children([0.5, 1., 2., 4.].map(|s: f64| {
+                let on = o.speed == s;
+                let id = ElementId::from(("speed-mark", (s * 10.) as usize));
+                let over = anim::hover(&id);
+                div()
+                    .id(id.clone())
+                    .absolute()
+                    .left(relative(speed_at(s)))
+                    .ml(px(-16.))
+                    .w(px(32.))
+                    .text_center()
+                    .cursor_pointer()
+                    .text_color(if on { t.accent } else { anim::mix(t.dim, t.text, over) })
+                    .on_hover(anim::track_hover(id))
+                    .child(format!("{}x", export::num(s)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_speed(s, true, cx)))
+            })));
+
+        div()
+            .child(targets)
+            .child(speed)
+            .child(
+                field(&t, "When exporting", None)
+                    .child(self.check(t, "copy-after", "Copy the file when done", s.copy_after, cx, |s| {
+                        s.copy_after = !s.copy_after
+                    }))
+                    .child(self.check(t, "remember", "Save to the same folder, don't ask", s.remember_save_dir, cx, |s| {
+                        s.remember_save_dir = !s.remember_save_dir
+                    })),
+            )
+            .when(kind == Kind::Image, |d| {
+                d.child(div().text_xs().text_color(t.dim).child("Images save the frame at the playhead."))
+            })
+    }
+
+    /// Quality: the slider, the special picks and what each of them asks for. Folds in the Video tab.
+    fn quality_box(&self, t: Theme, o: &Options, cx: &mut Context<Self>) -> Div {
+        let info = self.info.clone().unwrap_or_default();
+        let keep = self.timeline.kept();
+        let kind = export::kind(&o.output_ext);
+        let enc = export::effective_encoder(o);
         let quality_hint = match (kind, enc) {
             (Kind::Image, _) if o.output_ext == "png" => "png is always lossless".to_string(),
             (Kind::Image, _) => o.quality.label().to_string(),
@@ -597,7 +652,11 @@ impl Editor {
         let step = STEPS.iter().position(|q| *q == o.quality);
         let marks = [0., 1. / 3., 2. / 3., 1.];
         let place = step.unwrap_or(1) as f32 / 3.;
-        let quality = field(&t, "Quality", Some(quality_hint))
+        let body = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .child(div().text_xs().text_color(t.dim).child(quality_hint))
             .child(self.drag_slider("quality", Slide::Quality, place, &marks, step.is_none(), &t, cx))
             .child(
                 div()
@@ -628,7 +687,11 @@ impl Editor {
                 let c = o.custom;
                 let speed_items = presets::SPEEDS.iter().map(|s| s.to_string()).collect();
                 let sound_items = presets::SOUNDS.iter().map(|s| s.1.to_string()).collect();
-                let most_items = presets::MOST_MBPS.iter().map(|m| presets::most_label(*m)).collect();
+                let most_items = presets::MOST_MBPS
+                    .iter()
+                    .map(|m| (presets::most_label(*m), Some(!self.most_own && c.most_mbps == *m)))
+                    .chain(std::iter::once((OWN_RATE.to_string(), Some(self.most_own))))
+                    .collect();
                 div()
                     .flex()
                     .flex_col()
@@ -667,69 +730,53 @@ impl Editor {
                         |o, i| o.custom.sound = presets::SOUNDS[i].0,
                         cx,
                     )))
-                    .child(field(&t, "Highest bit rate", Some("Busy scenes stay under it; the rest looks the same".into())).child(self.select(
-                        t,
-                        Menu::CustomMost,
-                        "custom-most",
-                        presets::most_label(c.most_mbps),
-                        most_items,
-                        true,
-                        |o, i| o.custom.most_mbps = presets::MOST_MBPS[i],
-                        cx,
-                    )))
+                    .child(
+                        field(&t, "Highest bit rate", Some("Busy scenes stay under it; the rest looks the same".into()))
+                            .child(self.list(
+                                t,
+                                Menu::CustomMost,
+                                "custom-most",
+                                if self.most_own { format!("{OWN_RATE} ({})", presets::most_label(c.most_mbps)) } else { presets::most_label(c.most_mbps) },
+                                most_items,
+                                true,
+                                cx,
+                                |this, i, cx| {
+                                    this.menu = None;
+                                    this.most_own = i == presets::MOST_MBPS.len();
+                                    let rate = match presets::MOST_MBPS.get(i) {
+                                        Some(r) => *r,
+                                        None => this.typed_most(cx).or(Some(30)),
+                                    };
+                                    if this.most_own {
+                                        let shown = export::num(rate.unwrap_or(30) as f64);
+                                        this.inputs.most.update(cx, |i, cx| i.set_text(shown, cx));
+                                    }
+                                    this.options(cx, |s| s.options.custom.most_mbps = rate);
+                                },
+                            ))
+                            .children(anim::collapse("most-own", self.most_own, 6., || {
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(div().flex_1().child(self.stepper(t, "most", &self.inputs.most, 5., 1., cx)))
+                                    .child(div().flex_none().text_sm().text_color(t.dim).child("Mb/s"))
+                            })),
+                    )
             }))
             .children(anim::collapse("limit-body", o.quality == Quality::SizeLimit, 6., || {
                 field(&t, "Max file size (MB)", Some(size_hint))
                     .child(self.stepper(t, "size", &self.inputs.size, 1., 0.5, cx))
             }));
-
-        let speed = div()
-            .flex()
-            .flex_col()
-            .gap(px(4.))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child("Speed"))
-                    .child(div().w(px(150.)).child(self.stepper(t, "speed", &self.inputs.speed, 0.05, 0.5, cx))),
-            )
-            .child(self.drag_slider("speed-slider", Slide::Speed, speed_at(o.speed), &marks, false, &t, cx))
-            .child(div().relative().h(px(16.)).mx(px(9.)).text_xs().children([0.5, 1., 2., 4.].map(|s: f64| {
-                let on = o.speed == s;
-                let id = ElementId::from(("speed-mark", (s * 10.) as usize));
-                let over = anim::hover(&id);
-                div()
-                    .id(id.clone())
-                    .absolute()
-                    .left(relative(speed_at(s)))
-                    .ml(px(-16.))
-                    .w(px(32.))
-                    .text_center()
-                    .cursor_pointer()
-                    .text_color(if on { t.accent } else { anim::mix(t.dim, t.text, over) })
-                    .on_hover(anim::track_hover(id))
-                    .child(format!("{}x", export::num(s)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_speed(s, true, cx)))
-            })));
-
-        div()
-            .child(targets)
-            .child(quality)
-            .child(speed)
-            .child(
-                field(&t, "When exporting", None)
-                    .child(self.check(t, "copy-after", "Copy the file when done", s.copy_after, cx, |s| {
-                        s.copy_after = !s.copy_after
-                    }))
-                    .child(self.check(t, "remember", "Save to the same folder, don't ask", s.remember_save_dir, cx, |s| {
-                        s.remember_save_dir = !s.remember_save_dir
-                    })),
-            )
-            .when(kind == Kind::Image, |d| {
-                d.child(div().text_xs().text_color(t.dim).child("Images save the frame at the playhead."))
-            })
+        let open = cx.global::<Settings>().quality_open;
+        let heading = self.fold(t, "fold-quality", match o.quality {
+            Quality::SizeLimit => format!("Quality  ·  up to {} MB", export::num(o.size_mb)),
+            Quality::Custom => "Quality  ·  my own".to_string(),
+            q => format!("Quality  ·  {}", q.label().split(',').next().unwrap_or_default().to_lowercase()),
+        }, open)
+            .w(px(WIDTH - 32.))
+            .on_click(cx.listener(|this, _, _, cx| this.options(cx, |s| s.quality_open = !s.quality_open)));
+        div().flex().flex_col().gap(px(8.)).mb(px(18.)).child(heading).children(anim::collapse("quality-body", open, 8., || body))
     }
 
     fn tab_video(&self, t: Theme, o: &Options, cx: &mut Context<Self>) -> Div {
@@ -773,6 +820,7 @@ impl Editor {
             div().flex().gap_2().text_xs().child(div().w(px(70.)).flex_none().text_color(t.dim).child(k)).child(v)
         };
         div()
+            .child(self.quality_box(t, o, cx))
             .child(field(&t, "Shape", Some(shape_hint.into())).child(div().flex().gap(px(6.)).children(shapes)))
             .child(field(&t, "Resolution", Some("Fits inside, keeps the shape".into())).child(self.select(
                 t,
@@ -1254,6 +1302,7 @@ impl Editor {
                 ),
             )
             .children(anim::collapse("text-panel", self.picked.is_some(), 18., || self.render_text(t, cx)))
+            .child(div().mt(px(18.)).child(self.captions_box(t, cx)))
             .map(|d| match rows.is_empty() {
                 true => d.child(
                     div()
@@ -1264,6 +1313,146 @@ impl Editor {
                         .child("Titles and captions over the video. A new one starts where the playhead is."),
                 ),
                 false => d.child(field(&t, "On this video", None).children(rows)),
+            })
+    }
+
+    /// Captions from what is said: model, language, and what to do with them.
+    fn captions_box(&self, t: Theme, cx: &mut Context<Self>) -> Div {
+        use crate::captions::{self as cap, LANGUAGES, MODELS};
+        let model = self.caption_model(cx);
+        let lang = cx.global::<Settings>().caption_language.min(LANGUAGES.len() - 1);
+        let ready = cap::ready(model);
+        let busy = self.captions.busy();
+        let percent = (self.captions.progress() * 100.).floor() as u32;
+        let label = match (&self.captions.download, &self.captions.job) {
+            (Some(_), _) => format!("Downloading the speech model · {percent} %"),
+            (_, Some(_)) => format!("Listening · {percent} %"),
+            _ if !ready => format!("Download ({}) and make captions", cap::megabytes(cap::missing_size(model))),
+            _ if self.has_captions() => "Make captions again".into(),
+            _ => "Make captions".into(),
+        };
+        let hint = match ready {
+            true => "Writes what is said as texts. Only the video's own tracks that are on are heard.",
+            false => "Writes what is said as texts. Needs a speech model, downloaded once and kept outside the app. Nothing is downloaded until you press the button.",
+        };
+        let models = MODELS
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (format!("{} · {}{}", m.label, m.note, if cap::ready(i) { "  (downloaded)" } else { "" }), Some(i == model)))
+            .collect();
+        let languages = LANGUAGES.iter().enumerate().map(|(i, l)| (l.1.to_string(), Some(i == lang))).collect();
+        let picked_caption = self.picked_text().is_some_and(|x| x.caption);
+        let mark = cx.global::<Settings>().caption_mark;
+        let mark_label = |m: Option<usize>| m.map_or("Plain".to_string(), |m| format!("{} highlight", text::COLORS[m].1));
+        let small = |id: &'static str, label: &'static str, on: bool| {
+            button(id, Look::Soft, &t).flex_1().px_0().h(px(32.)).text_xs().child(label).opacity(if on { 1. } else { 0.4 })
+        };
+        let bar = self.captions.progress();
+        field(&t, "Captions from speech", Some(hint.into()))
+            .child(
+                field(&t, "Accuracy", None).min_w_0().child(self.list(
+                    t,
+                    Menu::CaptionModel,
+                    "caption-model",
+                    format!("{} · {}", MODELS[model].label, cap::megabytes(MODELS[model].size)),
+                    models,
+                    false,
+                    cx,
+                    |this, i, cx| {
+                        this.menu = None;
+                        this.options(cx, |s| s.caption_model = i);
+                    },
+                )),
+            )
+            .child(field(&t, "Spoken in", None).min_w_0().child(self.list(
+                t,
+                Menu::CaptionLanguage,
+                "caption-language",
+                LANGUAGES[lang].1.into(),
+                languages,
+                false,
+                cx,
+                |this, i, cx| {
+                    this.menu = None;
+                    this.options(cx, |s| s.caption_language = i);
+                },
+            )))
+            .child(field(&t, "Spoken word", Some("Plain, or the word being said lights up".into())).min_w_0().child(self.list(
+                t,
+                Menu::CaptionMark,
+                "caption-mark",
+                mark_label(mark),
+                std::iter::once(("Plain".to_string(), Some(mark.is_none())))
+                    .chain(cap::MARKS.iter().map(|m| (text::COLORS[*m].1.to_string(), Some(mark == Some(*m)))))
+                    .collect(),
+                false,
+                cx,
+                |this, i, cx| {
+                    this.menu = None;
+                    this.mark_captions(i.checked_sub(1).map(|i| crate::captions::MARKS[i]), cx);
+                },
+            )))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        button("make-captions", Look::Soft, &t)
+                            .relative()
+                            .overflow_hidden()
+                            .flex_1()
+                            .h(px(38.))
+                            .when(busy, |d| {
+                                d.child(div().absolute().top_0().left_0().h_full().w(relative(bar)).bg(t.accent.opacity(0.3)))
+                            })
+                            .child(div().relative().flex().items_center().gap_2().child(icon("chat", t.accent, 15.)).child(label))
+                            .on_click(cx.listener(|this, _, _, cx| this.make_captions(cx))),
+                    )
+                    .when(busy, |d| {
+                        d.child(
+                            icon_button("stop-captions", "stop", Look::Soft, &t)
+                                .h(px(38.))
+                                .w(px(38.))
+                                .tooltip(tip("Stop", None))
+                                .on_click(cx.listener(|this, _, _, cx| this.stop_captions(cx))),
+                        )
+                    }),
+            )
+            .when(self.has_captions() && !busy, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(
+                            small("caption-look", "Same look for all", picked_caption)
+                                .tooltip(tip("Every caption takes the look of the picked one", None))
+                                .on_click(cx.listener(|this, _, _, cx| this.caption_look_for_all(cx))),
+                        )
+                        .child(
+                            small("caption-srt", "Save .srt", true)
+                                .tooltip(tip("A subtitle file timed like the export, for YouTube and players", None))
+                                .on_click(cx.listener(|this, _, _, cx| this.save_srt(cx))),
+                        )
+                        .child(
+                            small("caption-remove", "Remove all", true)
+                                .on_click(cx.listener(|this, _, _, cx| this.remove_captions(cx))),
+                        ),
+                )
+            })
+            .when(ready && !busy, |d| {
+                d.child(
+                    div()
+                        .id("caption-delete-model")
+                        .text_xs()
+                        .text_color(t.dim)
+                        .cursor_pointer()
+                        .hover(|s| s.text_color(t.text))
+                        .child(format!("Delete this model from the computer ({})", cap::megabytes(MODELS[model].size)))
+                        .on_click(cx.listener(move |_, _, _, cx| {
+                            cap::remove(model);
+                            cx.notify();
+                        })),
+                )
             })
     }
 
@@ -1345,7 +1534,17 @@ impl Editor {
                         .text_xs()
                         .text_color(t.dim)
                         .child(div().flex_none().child("Saves as"))
-                        .child(div().min_w_0().truncate().text_color(t.text).child(self.saves_as(cx))),
+                        .child(div().flex_1().min_w_0().truncate().text_color(t.text).child(self.saves_as(cx)))
+                        .when_some(self.size_label(cx), |d, size| {
+                            d.child(
+                                div()
+                                    .id("size-estimate")
+                                    .flex_none()
+                                    .text_color(t.text)
+                                    .tooltip(tip("Measured from a few seconds exported with these settings", None))
+                                    .child(size),
+                            )
+                        }),
                 )
             })
             .child(
