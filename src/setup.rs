@@ -13,6 +13,7 @@ use std::{
 
 pub const TOOLS: [&str; 2] = ["ffmpeg", "ffprobe"];
 
+#[derive(Clone)]
 pub struct Package {
     pub url: String,
     pub sha256: String,
@@ -111,7 +112,7 @@ impl Drop for Setup {
     }
 }
 
-fn quiet(program: &Path) -> Command {
+pub(crate) fn quiet(program: &Path) -> Command {
     let mut c = Command::new(program);
     c.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(windows)]
@@ -122,13 +123,13 @@ fn quiet(program: &Path) -> Command {
     c
 }
 
-fn windows_tool(name: &str) -> Command {
+pub(crate) fn windows_tool(name: &str) -> Command {
     let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap_or("C:\\Windows".into()));
     quiet(&root.join("System32").join(name))
 }
 
 /// Run to the end, or kill it when asked to stop. Its output is short.
-fn run(mut c: Command, what: &str, stop: &AtomicBool, mut each: impl FnMut()) -> Result<String, String> {
+pub(crate) fn run(mut c: Command, what: &str, stop: &AtomicBool, mut each: impl FnMut()) -> Result<String, String> {
     let mut child = c.spawn().map_err(|e| format!("{what}: {e}"))?;
     loop {
         if stop.load(Relaxed) {
@@ -160,7 +161,7 @@ fn same_hash(file: &Path, sha256: &str, stop: &AtomicBool) -> Result<bool, Strin
 }
 
 /// One file to `to`; `before` bytes of the whole were fetched earlier. Nothing is left on failure.
-fn fetch(p: &Package, to: &Path, before: u64, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
+pub(crate) fn fetch(p: &Package, to: &Path, before: u64, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
     if std::fs::metadata(to).is_ok_and(|m| m.len() == p.size) {
         return Ok(());
     }

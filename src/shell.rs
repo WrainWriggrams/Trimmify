@@ -6,6 +6,7 @@ use crate::{
     settings::Settings,
     setup::{self, Setup},
     theme::{Look, PALETTES, Palette, Theme, button, card, glow, icon, icon_button, tip},
+    update,
 };
 use gpui::{prelude::FluentBuilder, *};
 use std::{
@@ -20,6 +21,14 @@ struct Entry {
     name: String,
     is_dir: bool,
     modified: Option<SystemTime>,
+}
+
+/// A newer version: asked about, on its way, or in place while this one still runs.
+enum Update {
+    None,
+    Offer(update::Release),
+    Downloading(String),
+    Ready(String, PathBuf),
 }
 
 enum Screen {
@@ -61,6 +70,7 @@ pub struct Shell {
     peek: Option<Palette>,
     /// The palette the screen is going to.
     on_screen: Option<Palette>,
+    update: Update,
     _sub: Option<Subscription>,
 }
 
@@ -133,8 +143,10 @@ impl Shell {
             themes_closed: None,
             peek: None,
             on_screen: None,
+            update: Update::None,
             _sub: None,
         };
+        shell.look_for_update(cx);
         if let Some(p) = opened {
             shell.open_video(p, window, cx);
         }
@@ -142,6 +154,96 @@ impl Shell {
             shell.load_latest(cx);
         }
         shell
+    }
+
+    /// Once, a little after the start, so it never slows the opening. Being offline is no error.
+    fn look_for_update(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(5)).await;
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let found = cx.background_executor().spawn(async move { update::check(&stop) }).await;
+            match found {
+                Ok(Some(r)) => {
+                    this.update(cx, |this, cx| {
+                        this.update = Update::Offer(r);
+                        cx.notify();
+                    })
+                    .ok();
+                }
+                Ok(None) => {}
+                Err(e) => eprintln!("update: {e}"),
+            }
+        })
+        .detach();
+    }
+
+    /// The owner said yes: fetched and put in place in the background, the app keeps working.
+    fn start_update(&mut self, cx: &mut Context<Self>) {
+        let Update::Offer(release) = std::mem::replace(&mut self.update, Update::None) else { return };
+        self.update = Update::Downloading(release.version.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let stop = std::sync::atomic::AtomicBool::new(false);
+            let r = release.clone();
+            let done = cx.background_executor().spawn(async move { update::apply(&r, &stop) }).await;
+            this.update(cx, |this, cx| {
+                match done {
+                    Ok(exe) => this.update = Update::Ready(release.version, exe),
+                    Err(e) => {
+                        this.update = Update::None;
+                        this.error = Some(format!("Could not update: {e}"));
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Asked once per start, under the title bar; "Not now" asks again next time.
+    fn update_offer(&self, t: Theme, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
+        let Update::Offer(r) = &self.update else { return None };
+        let mb = (r.package.size as f64 / 1e6).round().max(1.);
+        Some(
+            div()
+                .mx_4()
+                .mb_2()
+                .px_3()
+                .py_2()
+                .rounded_lg()
+                .bg(t.panel)
+                .border_1()
+                .border_color(t.accent.opacity(0.5))
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(icon("download", t.accent, 18.))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .child(div().text_sm().child(format!("Trimmify {} is out. Update now?", r.version)))
+                        .child(div().text_xs().text_color(t.dim).child(format!(
+                            "About {mb} MB, downloaded while you keep working. You are on {}.",
+                            update::VERSION
+                        ))),
+                )
+                .child(
+                    button("update-yes", Look::Solid, &t)
+                        .h(px(28.))
+                        .child("Update")
+                        .on_click(cx.listener(|this, _, _, cx| this.start_update(cx))),
+                )
+                .child(
+                    button("update-no", Look::Ghost, &t).h(px(28.)).child("Not now").on_click(cx.listener(
+                        |this, _, _, cx| {
+                            this.update = Update::None;
+                            cx.notify();
+                        },
+                    )),
+                ),
+        )
     }
 
     fn open_video(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
@@ -567,8 +669,43 @@ impl Shell {
                     .items_center()
                     .justify_center()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(div().truncate().child(title)),
+                    .child(div().truncate().child(title))
+                    .when(matches!(self.screen, Screen::Home), |d| {
+                        d.child(div().flex_none().ml_1p5().text_color(t.dim.opacity(0.6)).child(format!("v{}", update::VERSION)))
+                    }),
             )
+            .when_some(match &self.update {
+                Update::Downloading(v) => Some(v.clone()),
+                _ => None,
+            }, |d, version| {
+                d.child(div().mr_3().text_color(t.dim).child(format!("Updating to {version}…")))
+            })
+            // Not over an open video: restarting would lose its cuts.
+            .when_some(match &self.update {
+                Update::Ready(v, exe) if !matches!(self.screen, Screen::Editor(_)) => Some((v.clone(), exe.clone())),
+                _ => None,
+            }, |d, (version, exe)| {
+                d.child(
+                    button("restart", Look::Solid, &t)
+                        .h(px(26.))
+                        .px_2p5()
+                        .mr_2()
+                        .text_xs()
+                        .child(icon("refresh", t.on_accent, 13.))
+                        .child(format!("Restart for {version}"))
+                        .tooltip(tip(format!("Trimmify {version} is installed. It opens next time anyway."), None))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.global::<Settings>().save();
+                            match update::restart(&exe) {
+                                Ok(()) => cx.quit(),
+                                Err(e) => {
+                                    this.error = Some(format!("Could not restart: {e}"));
+                                    cx.notify();
+                                }
+                            }
+                        })),
+                )
+            })
             .child(control("min", "minus", WindowControlArea::Min, t.accent, t.on_accent))
             .child(control("max", "max", WindowControlArea::Max, t.accent, t.on_accent))
             .child(control("quit", "x", WindowControlArea::Close, t.accent, t.on_accent))
@@ -845,6 +982,7 @@ impl Render for Shell {
         let v = anim::enter(("screen", self.visits), anim::SLOW);
         anim::smooth_scroll(("entries", self.visits), &self.scroll);
         let error = self.error.clone();
+        let offer = self.update_offer(t, cx);
         let drop = anim::presence("drop-veil", cx.has_active_drag(), anim::NORMAL);
         let bar = self.titlebar(t, window.is_maximized(), cx).into_any_element();
         let body = match &self.screen {
@@ -896,6 +1034,7 @@ impl Render for Shell {
                     .text_sm()
                     .child(error.unwrap_or_default())
             }))
+            .children(offer)
             // Focus stays off the titlebar: a focusable ancestor marks the press as handled,
             // and GPUI then never drags the window or runs the window buttons.
             .child(

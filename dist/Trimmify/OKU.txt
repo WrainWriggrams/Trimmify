@@ -51,6 +51,11 @@ Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
    dosyasi kaydeder. Modeli silmek icin altta "Delete this model" yazisi var.
 16. Tahmini boyut: "Saves as" satirinin sonunda "about 12 MB". Ayarlar degisince
    birkac saniyelik ornek disa aktarilip olculur ("measuring..." yazar).
+17. Guncelleme: uygulama acildiktan birkac saniye sonra GitHub'da yeni surum var mi
+   bakar; varsa "Update now?" diye sorar. "Update" dersen arka planda indirir
+   (SHA-256 kontrollu) ve kendini degistirir; "Not now" bir sonraki acilista tekrar sorar.
+   Yeni surum bir sonraki acilista gelir; hemen istersen sag ustteki
+   "Restart for ..." dugmesine bas (video acikken gorunmez, kesimlerin kaybolmasin).
 
 Windows "Bilgisayarinizi korudu" derse: uygulama imzali degil.
 "Ek bilgi" > "Yine de calistir".

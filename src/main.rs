@@ -28,6 +28,7 @@ mod targets;
 mod taskbar;
 mod text;
 mod theme;
+mod update;
 mod upscale;
 mod widgets;
 
@@ -40,6 +41,11 @@ use theme::{Assets, Theme};
 impl Global for Settings {}
 
 fn main() {
+    // How an update is tried before it replaces this exe: keep it.
+    if std::env::args().nth(1).as_deref() == Some("--version") {
+        println!("{}", update::VERSION);
+        return;
+    }
     let opened = std::env::args_os()
         .skip(1)
         .find(|a| !a.to_string_lossy().starts_with('-'))
