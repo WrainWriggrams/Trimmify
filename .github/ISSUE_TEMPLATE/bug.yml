@@ -1,0 +1,33 @@
+name: Bug report
+description: Something does not work or looks wrong
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Trimmify version
+      description: The release you downloaded, for example 0.4.0.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what you got instead.
+    validations:
+      required: true
+  - type: textarea
+    id: video
+    attributes:
+      label: The video
+      description: Resolution, frame rate, length and where it came from (Medal, OBS, phone…). The "Video" tab shows the source details.
+  - type: input
+    id: pc
+    attributes:
+      label: Windows and graphics card
+      placeholder: "Windows 11, RTX 4070"
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshot or anything else
