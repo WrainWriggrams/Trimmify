@@ -28,6 +28,7 @@ mod targets;
 mod taskbar;
 mod text;
 mod theme;
+mod tiktok;
 mod update;
 mod upscale;
 mod widgets;

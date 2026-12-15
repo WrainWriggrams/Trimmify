@@ -74,6 +74,7 @@ fn look_of(target: Target) -> (&'static str, &'static str, &'static str) {
         Target::WhatsApp => ("chat", "WhatsApp", "Under 64 MB"),
         Target::Vertical => ("phone", "Shorts", "Cropped 9:16"),
         Target::Blurred => ("layers", "Shorts", "Blurred edges"),
+        Target::TikTok => ("phone", "TikTok", "HD and fps kept"),
     }
 }
 
@@ -567,7 +568,7 @@ impl Editor {
             .flex_col()
             .gap(px(6.))
             .child(div().text_xs().text_color(t.dim).child(target_hint))
-            .child(div().flex().child(tile(0, cx).flex_1()))
+            .child(div().flex().gap_2().child(tile(0, cx).flex_1().flex_basis(px(0.))).child(tile(5, cx).flex_1().flex_basis(px(0.))))
             .child(pair(1, cx))
             .child(pair(3, cx))
             .children(mine_rows)
@@ -611,9 +612,23 @@ impl Editor {
                     .on_click(cx.listener(move |this, _, _, cx| this.set_speed(s, true, cx)))
             })));
 
+        let info = self.info.clone().unwrap_or_default();
+        let tiktok_hint = match self.canvas(cx) {
+            _ if !export::has_audio(o, &info, &self.tracks) => "Needs sound: this export has none",
+            Some((w, h)) if w.min(h) > 1080 => "Over 1080p: TikTok makes its own copy anyway",
+            _ if o.tiktok_patch => "TikTok shows this file as it is, at its own fps",
+            _ => "Off: TikTok makes its own 540p 30 fps copy",
+        };
+        let tiktok = field(&t, "TikTok", None)
+            .child(self.check(t, "tiktok-patch", "Stop TikTok re-compressing it", o.tiktok_patch, cx, |s| {
+                s.options.tiktok_patch = !s.options.tiktok_patch
+            }))
+            .child(div().text_xs().text_color(t.dim).child(tiktok_hint));
+
         div()
             .child(targets)
             .child(speed)
+            .when(o.output_ext == "mp4" && (target == Some(Target::TikTok) || o.tiktok_patch), |d| d.child(tiktok))
             .child(
                 field(&t, "When exporting", None)
                     .child(self.check(t, "copy-after", "Copy the file when done", s.copy_after, cx, |s| {
@@ -1781,6 +1796,73 @@ impl Editor {
             .child(row("Del", "Remove the picked text or sound piece"))
             .child(div().pt_1().text_xs().text_color(t.dim).child("Over the timeline Q, T and D act under the mouse. Over a sound row Q cuts its piece there and D removes it."));
         deferred(anchored().anchor(Corner::BottomRight).snap_to_window_with_margin(px(8.)).child(menu)).with_priority(1)
+    }
+
+    /// Asked on Export while the TikTok patch is on.
+    pub fn render_tiktok_ask(&self, t: Theme, cx: &mut Context<Self>) -> impl IntoElement {
+        let row = |what: &'static str| {
+            // min_w_0: without it the text keeps its full width and runs out of the dialog.
+            let words = div().flex_1().min_w_0().child(what);
+            div().w_full().flex().gap_2().text_sm().child(icon("check", t.accent, 15.).mt(px(2.))).child(words)
+        };
+        let dialog = div()
+            .occlude()
+            .w(px(380.))
+            .p_4()
+            .rounded_xl()
+            .bg(t.raised)
+            .border_1()
+            .border_color(t.hover)
+            .shadow_lg()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(icon("phone", t.accent, 18.))
+                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).child("Before you upload to TikTok")),
+            )
+            .child(row("Upload it on TikTok web, with desktop mode on."))
+            .child(row("Don't edit, crop or add music on TikTok: it would compress the video again."))
+            .child(div().text_xs().text_color(t.dim).child(
+                "The last split second of sound is broken on purpose: that is what keeps TikTok's own copy away. \
+                 TikTok may stop this working at any time.",
+            ))
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .gap_2()
+                    .child(button("tiktok-cancel", Look::Ghost, &t).px_3().child("Cancel").on_click(cx.listener(|this, _, _, cx| {
+                        this.tiktok_ask = false;
+                        cx.notify();
+                    })))
+                    .child(
+                        button("tiktok-go", Look::Solid, &t)
+                            .px_3()
+                            .text_color(t.on_accent)
+                            .child("Export")
+                            .on_click(cx.listener(|this, _, window, cx| this.export_now(window, cx))),
+                    ),
+            );
+        deferred(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .bg(gpui::black().opacity(0.45))
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, _, _, cx| {
+                    this.tiktok_ask = false;
+                    cx.notify();
+                }))
+                .child(dialog),
+        )
+        .with_priority(2)
     }
 
     /// Settings of the picked text.

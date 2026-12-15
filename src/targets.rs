@@ -9,14 +9,16 @@ pub enum Target {
     WhatsApp,
     Vertical,
     Blurred,
+    TikTok,
 }
 
-pub const TARGETS: [(Target, &str); 5] = [
+pub const TARGETS: [(Target, &str); 6] = [
     (Target::Original, "Original size, high quality"),
     (Target::Discord, "Discord (under 20 MB)"),
     (Target::WhatsApp, "WhatsApp (under 64 MB)"),
     (Target::Vertical, "Shorts / TikTok (cropped 9:16, 60 fps at most)"),
     (Target::Blurred, "Shorts / TikTok (blurred edges)"),
+    (Target::TikTok, "TikTok: keeps your HD and fps, TikTok does not re-compress it"),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -43,6 +45,8 @@ impl Target {
         }
         let smooth = (clip.fps > 60.5).then_some(60);
         o.upscale = Upscale::Off;
+        // The compressbase.com patch belongs to this target only.
+        o.tiktok_patch = self == Target::TikTok;
         match self {
             Target::Original => {
                 (o.quality, o.resolution, o.backdrop, o.fps) = (Quality::High, None, None, None);
@@ -84,6 +88,16 @@ impl Target {
                     o.upscale = Upscale::Natural;
                 }
                 if turned { CropChange::Ratio(16, 9) } else { CropChange::Ratio(9, 16) }
+            }
+            Target::TikTok => {
+                // TikTok serves the file as it is: 1080p at most, the clip's own frame rate.
+                // 144 fps came back "unsupported" before; 120 is the most kept.
+                let (w, h) = clip.size;
+                o.quality = Quality::High;
+                o.backdrop = None;
+                o.resolution = (w.min(h) > 1080).then_some(if h > w { (1080, 1920) } else { (1920, 1080) });
+                o.fps = (clip.fps > 120.5).then_some(120);
+                CropChange::Keep
             }
             Target::Blurred => {
                 o.quality = Quality::High;
@@ -210,6 +224,14 @@ mod tests {
         // A 144 fps 1080 × 1920 game clip: already a phone screen, 60 fps (TikTok refuses more).
         let game = clip(1080, 1920, 144., 54.);
         assert_eq!(set(Target::Vertical, &game), (Quality::High, 10., Some((1080, 1920)), Some(60), CropChange::Ratio(9, 16)));
+        let tiktok = set(Target::TikTok, &big(20.));
+        assert_eq!((tiktok.2, tiktok.3, tiktok.4), (Some((1920, 1080)), Some(120), CropChange::Keep));
+        assert_eq!(set(Target::TikTok, &clip(1080, 1920, 120., 20.)).2, None);
+        let mut o = Options::default();
+        Target::TikTok.apply(&mut o, &big(20.));
+        assert!(o.tiktok_patch);
+        Target::Original.apply(&mut o, &big(20.));
+        assert!(!o.tiktok_patch);
         let blurred = set(Target::Blurred, &big(20.));
         assert_eq!((blurred.2, blurred.4), (Some((1080, 1920)), CropChange::Off));
         let mut o = Options { video_fx: vec!["rotate-left".into()], ..Default::default() };

@@ -115,6 +115,18 @@ impl Run {
         duration: f64,
         front: Option<Front>,
     ) -> Result<Self, String> {
+        Self::spawn_then(work, args, output, duration, front, None)
+    }
+
+    /// As `spawn_in`; `after` changes the finished file before it gets its name.
+    pub fn spawn_then(
+        work: Option<PathBuf>,
+        args: Vec<String>,
+        output: Option<PathBuf>,
+        duration: f64,
+        front: Option<Front>,
+        after: Option<fn(&Path) -> Result<(), String>>,
+    ) -> Result<Self, String> {
         let part = output.as_deref().map(part_path);
         let mut cmd = ffmpeg::command("ffmpeg");
         cmd.arg("-hide_banner");
@@ -221,6 +233,9 @@ impl Run {
                 }
             };
             if let (Some(p), Some(t)) = (&part, &target) {
+                if let (Ok(()), Some(f)) = (&result, after) {
+                    result = f(p);
+                }
                 if result.is_ok() {
                     result = std::fs::rename(p, t).map_err(|e| format!("Could not save the file: {e}"));
                 }

@@ -209,6 +209,8 @@ pub struct Editor {
     pub last_tab: Tab,
     panel_open: bool,
     pub keys_open: bool,
+    /// The TikTok reminder, shown on Export while the patch is on.
+    pub tiktok_ask: bool,
     pub keys_closed: Option<Instant>,
     /// What `saves_as` was asked for, its answer, and when.
     next_name: RefCell<(String, String, Instant)>,
@@ -399,6 +401,7 @@ impl Editor {
             last_tab: Tab::Quick,
             panel_open: true,
             keys_open: false,
+            tiktok_ask: false,
             keys_closed: None,
             next_name: RefCell::new((String::new(), String::new(), Instant::now())),
             menu: None,
@@ -2017,7 +2020,7 @@ impl Editor {
         let k = &e.keystroke;
         let on_root = self.focus.is_focused(window);
         if k.key == "escape" {
-            if self.menu.take().is_some() || std::mem::take(&mut self.keys_open) {
+            if std::mem::take(&mut self.tiktok_ask) || self.menu.take().is_some() || std::mem::take(&mut self.keys_open) {
             } else if self.terminal_open {
                 self.close_terminal();
                 window.focus(&self.focus);
@@ -2065,6 +2068,7 @@ impl Editor {
                 }
                 "l" => self.shuttle_on(cx),
                 "s" => self.save_frame(window, cx),
+                "enter" if self.tiktok_ask => self.export_now(window, cx),
                 "enter" => self.start_export(window, cx),
                 _ => return,
             }
@@ -2143,6 +2147,21 @@ impl Editor {
         if self.exporting() {
             return;
         }
+        let o = &cx.global::<Settings>().options;
+        if o.tiktok_patch && o.output_ext == "mp4" && !o.no_audio {
+            self.tiktok_ask = true;
+            cx.notify();
+            return;
+        }
+        self.export_now(window, cx);
+    }
+
+    /// Export without asking anything first.
+    pub fn export_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.tiktok_ask = false;
+        if self.exporting() {
+            return;
+        }
         self.notice = None;
         self.frame_run = false;
         (self.batch, self.batch_total) = (vec![], 0);
@@ -2199,7 +2218,10 @@ impl Editor {
         }
         let dir = out.parent().map(|p| p.to_path_buf());
         self.options(cx, |s| s.save_dir = dir);
-        match text::write(&texts, canvas).and_then(|work| Run::spawn_in(work, args, Some(out), duration, front)) {
+        let o = &cx.global::<Settings>().options;
+        let mp4 = out.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"));
+        let after = (o.tiktok_patch && mp4 && !o.no_audio).then_some(crate::tiktok::patch as fn(&Path) -> Result<(), String>);
+        match text::write(&texts, canvas).and_then(|work| Run::spawn_then(work, args, Some(out), duration, front, after)) {
             Ok(r) => self.run = Some(r),
             Err(e) => {
                 self.notice = Some((true, e));
@@ -3534,6 +3556,7 @@ impl Render for Editor {
             )
             .child(self.render_deck(t, cx))
             .children(self.render_logs(t))
+            .when(self.tiktok_ask, |d| d.child(self.render_tiktok_ask(t, cx)))
             .when_some(terminal, |d, v| d.child(self.render_terminal(t, v, cx)))
             .when(dragging, |d| {
                 d.child(

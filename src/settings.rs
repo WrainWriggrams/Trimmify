@@ -33,6 +33,8 @@ pub struct Options {
     pub extra_audio: String,
     pub webp_quality: u32,
     pub webp_level: u32,
+    /// mp4 only: the compressbase.com patch, see `tiktok`.
+    pub tiktok_patch: bool,
 }
 
 /// The NVIDIA driver brings this file; without it the nvenc encoders cannot run.
@@ -67,6 +69,7 @@ impl Default for Options {
             extra_audio: String::new(),
             webp_quality: 50,
             webp_level: 4,
+            tiktok_patch: false,
         }
     }
 }

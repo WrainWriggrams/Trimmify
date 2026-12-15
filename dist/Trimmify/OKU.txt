@@ -19,7 +19,8 @@ Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
    ya da zaman cizelgesindeki fade'in iki ucundaki noktalari surukle.
 7. Kisayollar: virgul / nokta bir kare geri / ileri, J geri oynat, K durdur,
    L oynat, S o anki kareyi png olarak kaydet ("Save frame" dugmesi de var).
-8. Make it for: TikTok icin de Shorts (Cropped 9:16) kartini kullan; 9:16 kirpar, fps'i en fazla 60 yapar.
+8. Make it for: Shorts (Cropped 9:16) karti 9:16 kirpar, fps'i en fazla 60 yapar.
+   TikTok karti icin 18. maddeye bak.
    "Save as my card" o anki disa aktarma ayarlarini kart yapar (x ile silinir),
    "Same as last export" son disa aktarmanin ayarlarini geri getirir.
 9. Quality artik Video sekmesinin en ustunde, basligina tiklayinca acilir/kapanir
@@ -56,6 +57,12 @@ Trimmify - video kesme, kirpma, sikistirma (Windows 10/11, 64 bit)
    (SHA-256 kontrollu) ve kendini degistirir; "Not now" bir sonraki acilista tekrar sorar.
    Yeni surum bir sonraki acilista gelir; hemen istersen sag ustteki
    "Restart for ..." dugmesine bas (video acikken gorunmez, kesimlerin kaybolmasin).
+18. TikTok karti (Make it for): cozunurlugu (en fazla 1080p) ve fps'i (en fazla 120)
+   korur, sesin son saniyesinin bir kismini bilerek bozar; boylece TikTok kendi
+   540p 30 fps kopyasini yapmaz, senin dosyani gosterir (compressbase.com'un yamasi,
+   uygulamanin icinde). Kartin altindaki anahtarla ac/kapat. Export'a basinca uyari
+   cikar: TikTok web'den (masaustu modu acik) yukle, TikTok'ta duzenleme, kirpma,
+   muzik ekleme. Klipte ses olmali. Belgelenmemis bir yol: TikTok her an kapatabilir.
 
 Windows "Bilgisayarinizi korudu" derse: uygulama imzali degil.
 "Ek bilgi" > "Yine de calistir".
